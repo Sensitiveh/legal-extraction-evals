@@ -1,0 +1,172 @@
+{
+  "extractor": "regex+verify",
+  "n_docs": 80,
+  "fields": {
+    "case_number": {
+      "precision": 1.0,
+      "recall": 0.7375,
+      "f1": 0.8489,
+      "accuracy": 0.7375,
+      "counts": {
+        "tp": 59,
+        "fp": 0,
+        "fn": 21,
+        "tn": 0
+      }
+    },
+    "court": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "counts": {
+        "tp": 80,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0
+      }
+    },
+    "plaintiff": {
+      "precision": 1.0,
+      "recall": 0.725,
+      "f1": 0.8406,
+      "accuracy": 0.725,
+      "counts": {
+        "tp": 58,
+        "fp": 0,
+        "fn": 22,
+        "tn": 0
+      }
+    },
+    "defendant": {
+      "precision": 1.0,
+      "recall": 0.725,
+      "f1": 0.8406,
+      "accuracy": 0.725,
+      "counts": {
+        "tp": 58,
+        "fp": 0,
+        "fn": 22,
+        "tn": 0
+      }
+    },
+    "amount": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "counts": {
+        "tp": 64,
+        "fp": 0,
+        "fn": 0,
+        "tn": 16
+      }
+    },
+    "judgment_date": {
+      "precision": 1.0,
+      "recall": 0.425,
+      "f1": 0.5965,
+      "accuracy": 0.425,
+      "counts": {
+        "tp": 34,
+        "fp": 0,
+        "fn": 46,
+        "tn": 0
+      }
+    }
+  },
+  "macro_f1": 0.8544,
+  "doc_exact_match": 0.2,
+  "grounded_rate": 1.0,
+  "by_kind_accuracy": {
+    "appeal_modified": {
+      "case_number": 0.7727,
+      "court": 1.0,
+      "plaintiff": 0.0,
+      "defendant": 0.0,
+      "amount": 1.0,
+      "judgment_date": 0.4545
+    },
+    "first_award": {
+      "case_number": 0.7619,
+      "court": 1.0,
+      "plaintiff": 1.0,
+      "defendant": 1.0,
+      "amount": 1.0,
+      "judgment_date": 0.4762
+    },
+    "first_dismissed": {
+      "case_number": 0.625,
+      "court": 1.0,
+      "plaintiff": 1.0,
+      "defendant": 1.0,
+      "amount": 1.0,
+      "judgment_date": 0.25
+    }
+  },
+  "by_length_accuracy": {
+    "long": {
+      "case_number": 0.8,
+      "court": 1.0,
+      "plaintiff": 0.65,
+      "defendant": 0.65,
+      "amount": 1.0,
+      "judgment_date": 0.0
+    },
+    "short": {
+      "case_number": 0.7167,
+      "court": 1.0,
+      "plaintiff": 0.75,
+      "defendant": 0.75,
+      "amount": 1.0,
+      "judgment_date": 0.5667
+    }
+  },
+  "ci95": {
+    "macro_f1": [
+      0.8255,
+      0.8818
+    ],
+    "doc_exact_match": [
+      0.1125,
+      0.2875
+    ],
+    "grounded_rate": [
+      1.0,
+      1.0
+    ],
+    "case_number_f1": [
+      0.7786,
+      0.9041
+    ],
+    "court_f1": [
+      1.0,
+      1.0
+    ],
+    "plaintiff_f1": [
+      0.7692,
+      0.9041
+    ],
+    "defendant_f1": [
+      0.7692,
+      0.9041
+    ],
+    "amount_f1": [
+      1.0,
+      1.0
+    ],
+    "judgment_date_f1": [
+      0.4762,
+      0.6992
+    ]
+  },
+  "cost": {
+    "mean_input_chars": 1347
+  },
+  "verifier_dropped": {
+    "date not in signature block": 46,
+    "case number not in header": 7,
+    "amount not on a payment order": 16,
+    "party not in header": 14
+  }
+}

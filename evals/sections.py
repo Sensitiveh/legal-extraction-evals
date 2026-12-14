@@ -24,7 +24,8 @@ _CLERK = re.compile(r"^\s*书\s*记\s*员.*$", re.M)
 _PARTY_LINE = re.compile(r"^(原告|被告|上诉人|被上诉人)[^。\n]{0,8}[：:]")
 
 
-def split_sections(text: str) -> dict[str, str] | None:
+def section_spans(text: str) -> dict[str, tuple[int, int]] | None:
+    """Character offsets (start, end) of header, operative part and signature."""
     lines = text.split("\n")
 
     # Header: everything up to and including the last party line at the top.
@@ -34,7 +35,7 @@ def split_sections(text: str) -> dict[str, str] | None:
             header_end = i
     if header_end is None:
         return None
-    header = "\n".join(lines[: header_end + 1])
+    header_len = len("\n".join(lines[: header_end + 1]))
 
     op_start = text.find("判决如下")
     sig = _SIGNATURE_START.search(text)
@@ -46,10 +47,17 @@ def split_sections(text: str) -> dict[str, str] | None:
     # being applied stays attached to the orders.
     line_start = text.rfind("\n", 0, op_start) + 1
     return {
-        "header": header,
-        "operative": text[line_start: sig.start()].strip(),
-        "signature": text[sig.start(): clerk.end()].strip(),
+        "header": (0, header_len),
+        "operative": (line_start, sig.start()),
+        "signature": (sig.start(), clerk.end()),
     }
+
+
+def split_sections(text: str) -> dict[str, str] | None:
+    spans = section_spans(text)
+    if spans is None:
+        return None
+    return {k: text[a:b].strip() for k, (a, b) in spans.items()}
 
 
 def focused_context(text: str) -> str:

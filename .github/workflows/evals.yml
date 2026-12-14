@@ -20,6 +20,10 @@ jobs:
         run: |
           python -m evals.run --extractor regex --name ci
           python -m evals.compare baselines/regex.json runs/ci --max-drop 0
+      - name: Regex + verifier must not regress
+        run: |
+          python -m evals.run --extractor regex --verify --name ci-verify
+          python -m evals.compare baselines/regex_verify.json runs/ci-verify --max-drop 0
 
   # Runs the model eval only when the API key secret exists (it won't on forks).
   model-eval:

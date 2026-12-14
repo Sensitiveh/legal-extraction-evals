@@ -102,6 +102,8 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--verify", action="store_true",
+                    help="drop predictions that fail the structural checks in evals/verify.py")
     args = ap.parse_args()
 
     docs = load(args.data)[: args.limit]
@@ -122,10 +124,24 @@ def main() -> None:
             preds = list(pool.map(lambda d: ex.extract(d["text"], d["id"]), docs))
         label = ex.name
 
+    dropped_counts: dict[str, int] = {}
+    if args.verify:
+        from .verify import verify
+        verified = []
+        for d, p in zip(docs, preds):
+            vp, dropped = verify(p, d["text"])
+            verified.append(vp)
+            for reason in dropped.values():
+                dropped_counts[reason] = dropped_counts.get(reason, 0) + 1
+        preds = verified
+        label += "+verify"
+
     scored = [score_doc(d, p) for d, p in zip(docs, preds)]
     summary = {"extractor": label, **aggregate(docs, scored)}
     summary["ci95"] = bootstrap_ci(docs, scored)
     summary["cost"] = usage_summary(docs, preds)
+    if args.verify:
+        summary["verifier_dropped"] = dropped_counts
 
     out = Path("runs") / args.name
     out.mkdir(parents=True, exist_ok=True)
@@ -138,6 +154,8 @@ def main() -> None:
 
     print(f"{label} on {args.data} -> {out}/\n")
     print(format_table(summary))
+    if args.verify:
+        print("verifier dropped: " + (", ".join(f"{k} ×{v}" for k, v in sorted(dropped_counts.items())) or "nothing"))
 
 
 if __name__ == "__main__":
