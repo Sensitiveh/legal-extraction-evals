@@ -10,23 +10,23 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
+        # 3.9 is what macOS ships with the command line tools; uv provides it on any runner.
         python-version: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install pytest
       - name: Unit tests
-        run: python -m pytest -q
+        run: uv run --no-project --with pytest python -m pytest -q
       - name: Regex baseline must not regress
         run: |
-          python -m evals.run --extractor regex --name ci
-          python -m evals.compare baselines/regex.json runs/ci --max-drop 0
+          uv run --no-project python -m evals.run --extractor regex --name ci
+          uv run --no-project python -m evals.compare baselines/regex.json runs/ci --max-drop 0
       - name: Regex + verifier must not regress
         run: |
-          python -m evals.run --extractor regex --verify --name ci-verify
-          python -m evals.compare baselines/regex_verify.json runs/ci-verify --max-drop 0
+          uv run --no-project python -m evals.run --extractor regex --verify --name ci-verify
+          uv run --no-project python -m evals.compare baselines/regex_verify.json runs/ci-verify --max-drop 0
 
   # Runs the model eval only when the API key secret exists (it won't on forks).
   model-eval:
