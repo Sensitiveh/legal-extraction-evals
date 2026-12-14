@@ -8,7 +8,8 @@ OpenAI, a local vLLM server, etc.:
     LLM_MODEL             e.g. deepseek-v4-pro, deepseek-flash, gpt-4.1-mini
     LLM_REASONING_EFFORT  optional: low / high / max, for models that think before answering
     LLM_THINKING          optional: enabled / disabled (DeepSeek's switch for thinking mode)
-    LLM_TIMEOUT           seconds per request (default 300; thinking models can be slow)
+    LLM_TIMEOUT           seconds per request before giving up on it (default 240)
+    LLM_RETRIES           how many times a timed-out request is retried (default 2)
 
 Reasoning models return their reasoning in `reasoning_content`. In a tool-calling
 conversation DeepSeek requires it to be sent back on every later turn (it
@@ -32,6 +33,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -55,7 +57,11 @@ class ChatClient:
         self.model = model or os.environ.get("LLM_MODEL", "deepseek-v4-pro")
         self.base_url = (base_url or os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
         self.api_key = api_key or os.environ.get("LLM_API_KEY")
-        self.timeout = timeout or int(os.environ.get("LLM_TIMEOUT", "300"))
+        self.timeout = timeout or int(os.environ.get("LLM_TIMEOUT", "240"))
+        # Timeouts on long reasoning runs were mostly a stalled connection, not a
+        # model still thinking: the same request usually came back in ~30 s on a
+        # retry. So a moderate timeout plus retries beats one very long wait.
+        self.timeout_retries = int(os.environ.get("LLM_RETRIES", "2"))
         self.reasoning_effort = os.environ.get("LLM_REASONING_EFFORT") or None
         self.thinking = os.environ.get("LLM_THINKING") or None
         self._json_mode_ok = True
@@ -80,7 +86,9 @@ class ChatClient:
         if self.thinking:
             body["thinking"] = {"type": self.thinking}
 
-        for attempt in range(4):
+        timeouts = 0
+        server_errors = 0
+        while True:
             req = urllib.request.Request(
                 f"{self.base_url}/chat/completions",
                 data=json.dumps(body, ensure_ascii=False).encode(),
@@ -103,11 +111,18 @@ class ChatClient:
                     self._json_mode_ok = False
                     body.pop("response_format")
                     continue
-                if e.code in (429, 500, 502, 503) and attempt < 3:
-                    time.sleep(2 ** attempt)
+                if e.code in (429, 500, 502, 503) and server_errors < 3:
+                    server_errors += 1
+                    time.sleep(2 ** server_errors)
                     continue
                 raise
-        raise RuntimeError("request failed after retries")
+            except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
+                reason = getattr(e, "reason", e)
+                if not isinstance(reason, (TimeoutError, socket.timeout)):
+                    raise
+                timeouts += 1
+                if timeouts > self.timeout_retries:
+                    raise TimeoutError(f"timed out {timeouts} times, {self.timeout}s each") from e
 
 
 class LLMExtractor:

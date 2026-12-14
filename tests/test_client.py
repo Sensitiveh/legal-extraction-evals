@@ -64,3 +64,51 @@ def test_reasoning_settings_are_passed_through(server, monkeypatch):
     assert handler.bodies[0]["reasoning_effort"] == "max"
     assert handler.bodies[0]["thinking"] == {"type": "enabled"}
     assert client.settings == "effort=max,thinking=enabled"
+
+
+class _SlowOnceHandler(BaseHTTPRequestHandler):
+    calls = 0
+
+    def do_POST(self):
+        import time
+        type(self).calls += 1
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if type(self).calls == 1:
+            time.sleep(2)  # longer than the client's timeout: a stalled request
+        out = json.dumps({"choices": [{"message": {"role": "assistant", "content": "{}"}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        try:
+            self.wfile.write(out)
+        except BrokenPipeError:
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+def test_a_stalled_request_is_retried():
+    _SlowOnceHandler.calls = 0
+    srv = HTTPServer(("127.0.0.1", 0), _SlowOnceHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        client = ChatClient(model="m", base_url=f"http://127.0.0.1:{srv.server_port}", api_key="k", timeout=1)
+        r = client.complete([{"role": "user", "content": "x"}])
+        assert r["message"]["content"] == "{}"
+        assert _SlowOnceHandler.calls == 2
+    finally:
+        srv.shutdown()
+
+
+def test_gives_up_after_the_retry_budget(monkeypatch):
+    monkeypatch.setenv("LLM_RETRIES", "0")
+    _SlowOnceHandler.calls = 0
+    srv = HTTPServer(("127.0.0.1", 0), _SlowOnceHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        client = ChatClient(model="m", base_url=f"http://127.0.0.1:{srv.server_port}", api_key="k", timeout=1)
+        with pytest.raises(TimeoutError):
+            client.complete([{"role": "user", "content": "x"}])
+    finally:
+        srv.shutdown()
