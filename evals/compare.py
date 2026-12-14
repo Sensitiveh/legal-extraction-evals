@@ -32,6 +32,12 @@ def _delta(a: float, b: float) -> str:
 
 def load_run(path: Path) -> tuple[dict, list[dict] | None]:
     """Return (summary, per-document records or None)."""
+    if not path.exists():
+        targets = {"llm-v1": "llm-v1", "llm-v2": "llm-v2", "llm-v2-focused": "llm-focused",
+                   "agent-v2": "agent", "regex": "regex", "regex-verify": "regex-verify"}
+        target = targets.get(path.name)
+        hint = f" Run 'make {target}' first and check that it finished without errors." if target else ""
+        raise SystemExit(f"{path} does not exist.{hint}")
     if path.is_dir():
         summary = json.loads((path / "summary.json").read_text(encoding="utf-8"))
         pred_file = path / "predictions.jsonl"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -51,6 +52,49 @@ def format_table(summary: dict) -> str:
             parts.append(f"latency p50 {cost['latency_p50_s']:.2f}s / p95 {cost['latency_p95_s']:.2f}s")
         rows.append("cost: " + " · ".join(parts))
     return "\n".join(rows)
+
+
+def explain(e: Exception) -> str:
+    """Turn the usual setup mistakes into a sentence instead of a traceback."""
+    import urllib.error
+
+    if isinstance(e, urllib.error.HTTPError):
+        hints = {401: "the API key was rejected -- check LLM_API_KEY",
+                 402: "the account has no balance",
+                 404: "wrong LLM_BASE_URL or LLM_MODEL",
+                 429: "rate limited -- try --workers 1"}
+        return f"HTTP {e.code}: {hints.get(e.code, e.reason)}"
+    if isinstance(e, urllib.error.URLError):
+        reason = str(e.reason)
+        if "CERTIFICATE_VERIFY_FAILED" in reason:
+            return ("SSL certificate check failed. On macOS with the python.org installer, run "
+                    "'Install Certificates.command' in /Applications/Python 3.x/")
+        return f"could not reach {reason} -- check LLM_BASE_URL and your network"
+    return f"{type(e).__name__}: {e}"
+
+
+def run_model(ex, docs: list[dict], workers: int) -> list[dict]:
+    """Run a model extractor. One failed document becomes an empty prediction and
+    is reported; it doesn't throw away the other 79. If every document fails, stop
+    with the first reason, because that's a setup problem, not a result."""
+    from .normalize import FIELDS
+
+    def one(doc):
+        try:
+            return ex.extract(doc["text"], doc["id"]), None
+        except Exception as e:  # noqa: BLE001 -- reported below
+            return {f: {"value": None, "evidence": None} for f in FIELDS}, explain(e)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(one, docs))
+    errors = [(d["id"], err) for d, (_, err) in zip(docs, results) if err]
+    if errors and len(errors) == len(docs):
+        raise SystemExit(f"every request failed. First error: {errors[0][1]}")
+    for doc_id, err in errors[:5]:
+        print(f"warning: {doc_id} failed and is scored as empty ({err})")
+    if len(errors) > 5:
+        print(f"warning: {len(errors) - 5} more documents failed")
+    return [pred for pred, _ in results]
 
 
 def usage_summary(docs: list[dict], preds: list[dict]) -> dict:
@@ -108,6 +152,9 @@ def main() -> None:
 
     docs = load(args.data)[: args.limit]
 
+    if args.extractor != "regex" and not os.environ.get("LLM_API_KEY"):
+        raise SystemExit("LLM_API_KEY is not set. Run: export LLM_API_KEY=<your key>")
+
     if args.extractor == "regex":
         preds = [regex_baseline.extract(d["text"]) for d in docs]
         label = "regex"
@@ -120,8 +167,7 @@ def main() -> None:
             from .extractors.llm import LLMExtractor
             ex = LLMExtractor(prompt_version=args.prompt, model=args.model, use_cache=not args.no_cache,
                               context=args.context)
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            preds = list(pool.map(lambda d: ex.extract(d["text"], d["id"]), docs))
+        preds = run_model(ex, docs, args.workers)
         label = ex.name
 
     dropped_counts: dict[str, int] = {}
