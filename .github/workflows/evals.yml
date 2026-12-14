@@ -1,0 +1,43 @@
+name: evals
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - name: Unit tests
+        run: python -m pytest -q
+      - name: Regex baseline must not regress
+        run: |
+          python -m evals.run --extractor regex --name ci
+          python -m evals.compare baselines/regex.json runs/ci/summary.json --max-drop 0
+
+  # Runs the model eval only when the API key secret exists (it won't on forks).
+  model-eval:
+    runs-on: ubuntu-latest
+    needs: test-and-gate
+    if: ${{ github.event_name == 'pull_request' }}
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL || 'https://api.deepseek.com/v1' }}
+      LLM_MODEL: ${{ vars.LLM_MODEL || 'deepseek-chat' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Model eval against the committed model baseline
+        if: ${{ env.LLM_API_KEY != '' && hashFiles('baselines/model.json') != '' }}
+        run: |
+          python -m evals.run --extractor llm --prompt v2 --name pr
+          python -m evals.compare baselines/model.json runs/pr/summary.json --max-drop 0.02
+          cat runs/pr/summary.json >> "$GITHUB_STEP_SUMMARY"

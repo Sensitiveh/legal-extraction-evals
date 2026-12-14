@@ -1,0 +1,107 @@
+{
+  "extractor": "regex",
+  "n_docs": 60,
+  "fields": {
+    "case_number": {
+      "precision": 0.9348,
+      "recall": 0.7167,
+      "f1": 0.8113,
+      "accuracy": 0.7167,
+      "counts": {
+        "tp": 43,
+        "fp": 3,
+        "fn": 14,
+        "tn": 0
+      }
+    },
+    "court": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "counts": {
+        "tp": 60,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0
+      }
+    },
+    "plaintiff": {
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "accuracy": 0.75,
+      "counts": {
+        "tp": 45,
+        "fp": 0,
+        "fn": 15,
+        "tn": 0
+      }
+    },
+    "defendant": {
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "accuracy": 0.75,
+      "counts": {
+        "tp": 45,
+        "fp": 0,
+        "fn": 15,
+        "tn": 0
+      }
+    },
+    "amount": {
+      "precision": 0.7667,
+      "recall": 1.0,
+      "f1": 0.8679,
+      "accuracy": 0.7667,
+      "counts": {
+        "tp": 46,
+        "fp": 14,
+        "fn": 0,
+        "tn": 0
+      }
+    },
+    "judgment_date": {
+      "precision": 0.5667,
+      "recall": 0.5667,
+      "f1": 0.5667,
+      "accuracy": 0.5667,
+      "counts": {
+        "tp": 34,
+        "fp": 26,
+        "fn": 0,
+        "tn": 0
+      }
+    }
+  },
+  "macro_f1": 0.8267,
+  "doc_exact_match": 0.2333,
+  "grounded_rate": 1.0,
+  "by_kind_accuracy": {
+    "appeal_modified": {
+      "case_number": 0.8,
+      "court": 1.0,
+      "plaintiff": 0.0,
+      "defendant": 0.0,
+      "amount": 1.0,
+      "judgment_date": 0.6667
+    },
+    "first_award": {
+      "case_number": 0.7419,
+      "court": 1.0,
+      "plaintiff": 1.0,
+      "defendant": 1.0,
+      "amount": 1.0,
+      "judgment_date": 0.6452
+    },
+    "first_dismissed": {
+      "case_number": 0.5714,
+      "court": 1.0,
+      "plaintiff": 1.0,
+      "defendant": 1.0,
+      "amount": 0.0,
+      "judgment_date": 0.2857
+    }
+  }
+}
