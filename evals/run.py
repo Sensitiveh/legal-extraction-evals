@@ -45,6 +45,8 @@ def format_table(summary: dict) -> str:
         parts = [f"mean input {cost['mean_input_chars']:,} chars"]
         if "prompt_tokens" in cost:
             parts.append(f"{cost['prompt_tokens']:,} prompt + {cost['completion_tokens']:,} completion tokens")
+        if "mean_steps" in cost:
+            parts.append(f"{cost['mean_steps']} tool steps per document")
         if "latency_p50_s" in cost:
             parts.append(f"latency p50 {cost['latency_p50_s']:.2f}s / p95 {cost['latency_p95_s']:.2f}s")
         rows.append("cost: " + " · ".join(parts))
@@ -62,6 +64,9 @@ def usage_summary(docs: list[dict], preds: list[dict]) -> dict:
     if prompt:
         out["prompt_tokens"] = sum(x or 0 for x in prompt)
         out["completion_tokens"] = sum(x or 0 for x in completion)
+    steps = [m["steps"] for m in metas if m.get("steps")]
+    if steps:
+        out["mean_steps"] = round(sum(steps) / len(steps), 2)
     if latency:
         out["latency_p50_s"] = latency[len(latency) // 2]
         out["latency_p95_s"] = latency[min(len(latency) - 1, int(len(latency) * 0.95))]
@@ -86,7 +91,8 @@ def error_log(docs: list[dict], scored: list[dict]) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--extractor", choices=["regex", "llm"], default="regex")
+    ap.add_argument("--extractor", choices=["regex", "llm", "agent"], default="regex")
+    ap.add_argument("--max-steps", type=int, default=10, help="tool-call budget per document (agent only)")
     ap.add_argument("--prompt", default="v2", help="prompt version under prompts/ (llm only)")
     ap.add_argument("--model", default=None, help="overrides LLM_MODEL")
     ap.add_argument("--context", choices=["full", "focused"], default="full",
@@ -104,9 +110,14 @@ def main() -> None:
         preds = [regex_baseline.extract(d["text"]) for d in docs]
         label = "regex"
     else:
-        from .extractors.llm import LLMExtractor
-        ex = LLMExtractor(prompt_version=args.prompt, model=args.model, use_cache=not args.no_cache,
-                          context=args.context)
+        if args.extractor == "agent":
+            from .extractors.agent import AgentExtractor
+            ex = AgentExtractor(prompt_version=args.prompt, model=args.model, use_cache=not args.no_cache,
+                                max_steps=args.max_steps)
+        else:
+            from .extractors.llm import LLMExtractor
+            ex = LLMExtractor(prompt_version=args.prompt, model=args.model, use_cache=not args.no_cache,
+                              context=args.context)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             preds = list(pool.map(lambda d: ex.extract(d["text"], d["id"]), docs))
         label = ex.name

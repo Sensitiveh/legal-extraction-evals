@@ -39,20 +39,63 @@ PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 CACHE_DIR = Path(".cache/llm")
 
 
+class ChatClient:
+    """Minimal client for /chat/completions. Shared by the one-shot extractor and
+    the agent, and easy to replace with a scripted fake in tests."""
+
+    def __init__(self, model: str | None = None, base_url: str | None = None,
+                 api_key: str | None = None, timeout: int = 60):
+        self.model = model or os.environ.get("LLM_MODEL", "deepseek-chat")
+        self.base_url = (base_url or os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
+        self.api_key = api_key or os.environ.get("LLM_API_KEY")
+        self.timeout = timeout
+
+    def complete(self, messages: list[dict], tools: list[dict] | None = None,
+                 json_mode: bool = False) -> dict:
+        """Returns {"message": <assistant message>, "usage": {...}, "latency_s": float}."""
+        if not self.api_key:
+            raise RuntimeError("LLM_API_KEY is not set")
+        body: dict = {"model": self.model, "temperature": 0, "messages": messages}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        if tools:
+            body["tools"] = tools
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(body, ensure_ascii=False).encode(),
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+        )
+        for attempt in range(4):
+            try:
+                t0 = time.monotonic()
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.load(resp)
+                return {
+                    "message": data["choices"][0]["message"],
+                    "usage": data.get("usage") or {},
+                    "latency_s": round(time.monotonic() - t0, 3),
+                }
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503) and attempt < 3:
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
+        raise RuntimeError("unreachable")
+
+
 class LLMExtractor:
     def __init__(self, prompt_version: str = "v2", model: str | None = None,
                  base_url: str | None = None, api_key: str | None = None,
-                 use_cache: bool = True, timeout: int = 60, context: str = "full"):
+                 use_cache: bool = True, timeout: int = 60, context: str = "full",
+                 client: ChatClient | None = None):
         if context not in CONTEXTS:
             raise ValueError(f"context must be one of {CONTEXTS}")
         self.context = context
         self.prompt_version = prompt_version
         self.prompt = (PROMPTS_DIR / f"{prompt_version}.md").read_text(encoding="utf-8")
-        self.model = model or os.environ.get("LLM_MODEL", "deepseek-chat")
-        self.base_url = (base_url or os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
-        self.api_key = api_key or os.environ.get("LLM_API_KEY")
+        self.client = client or ChatClient(model=model, base_url=base_url, api_key=api_key, timeout=timeout)
+        self.model = self.client.model
         self.use_cache = use_cache
-        self.timeout = timeout
         self.prompt_hash = hashlib.sha256(self.prompt.encode()).hexdigest()[:10]
 
     @property
@@ -66,38 +109,11 @@ class LLMExtractor:
                 / f"{doc_id}.json")
 
     def _call(self, text: str) -> dict:
-        if not self.api_key:
-            raise RuntimeError("LLM_API_KEY is not set")
-        body = {
-            "model": self.model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": self.prompt},
-                {"role": "user", "content": text},
-            ],
-        }
-        req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=json.dumps(body).encode(),
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+        r = self.client.complete(
+            [{"role": "system", "content": self.prompt}, {"role": "user", "content": text}],
+            json_mode=True,
         )
-        for attempt in range(4):
-            try:
-                t0 = time.monotonic()
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    data = json.load(resp)
-                return {
-                    "content": data["choices"][0]["message"]["content"],
-                    "usage": data.get("usage") or {},
-                    "latency_s": round(time.monotonic() - t0, 3),
-                }
-            except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503) and attempt < 3:
-                    time.sleep(2 ** attempt)
-                    continue
-                raise
-        raise RuntimeError("unreachable")
+        return {"content": r["message"].get("content") or "", "usage": r["usage"], "latency_s": r["latency_s"]}
 
     def extract(self, text: str, doc_id: str) -> dict:
         """Returns {field: {value, evidence}} plus a "_meta" entry with usage."""
