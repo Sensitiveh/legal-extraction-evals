@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .extractors import regex_baseline
 from .metrics import aggregate, score_doc
+from .stats import bootstrap_ci
 from .normalize import FIELDS
 
 
@@ -28,8 +29,17 @@ def format_table(summary: dict) -> str:
         m = summary["fields"][f]
         rows.append(f"| {f} | {m['precision']:.3f} | {m['recall']:.3f} | {m['f1']:.3f} | {m['accuracy']:.3f} |")
     rows.append("")
-    rows.append(f"macro F1 {summary['macro_f1']:.3f} · all six fields right {summary['doc_exact_match']:.1%}"
+    ci = summary.get("ci95", {})
+
+    def with_ci(key: str, pct: bool = False) -> str:
+        v = summary[key]
+        fmt = (lambda x: f"{x:.1%}") if pct else (lambda x: f"{x:.3f}")
+        return fmt(v) + (f" [{fmt(ci[key][0])}, {fmt(ci[key][1])}]" if key in ci else "")
+
+    rows.append(f"macro F1 {with_ci('macro_f1')} · all six fields right {with_ci('doc_exact_match', True)}"
                 f" · grounded {summary['grounded_rate']:.1%} · n={summary['n_docs']}")
+    if ci:
+        rows.append("(brackets: 95% bootstrap interval over documents)")
     return "\n".join(rows)
 
 
@@ -75,12 +85,14 @@ def main() -> None:
 
     scored = [score_doc(d, p) for d, p in zip(docs, preds)]
     summary = {"extractor": label, **aggregate(docs, scored)}
+    summary["ci95"] = bootstrap_ci(docs, scored)
 
     out = Path("runs") / args.name
     out.mkdir(parents=True, exist_ok=True)
     with (out / "predictions.jsonl").open("w", encoding="utf-8") as f:
         for d, p, s in zip(docs, preds, scored):
-            f.write(json.dumps({"id": d["id"], "prediction": p, "score": s}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"id": d["id"], "slice": d["slice"], "prediction": p, "score": s},
+                               ensure_ascii=False) + "\n")
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "errors.md").write_text(error_log(docs, scored), encoding="utf-8")
 

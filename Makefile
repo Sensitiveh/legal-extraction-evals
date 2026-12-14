@@ -16,8 +16,8 @@ llm-v2:
 	python -m evals.run --extractor llm --prompt v2 --name llm-v2
 
 compare:
-	python -m evals.compare runs/llm-v1/summary.json runs/llm-v2/summary.json --max-drop 1
+	python -m evals.compare runs/llm-v1 runs/llm-v2 --max-drop 1
 
 gate:
 	python -m evals.run --extractor regex --name ci
-	python -m evals.compare baselines/regex.json runs/ci/summary.json --max-drop 0
+	python -m evals.compare baselines/regex.json runs/ci --max-drop 0

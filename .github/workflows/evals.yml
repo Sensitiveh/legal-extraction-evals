@@ -19,7 +19,7 @@ jobs:
       - name: Regex baseline must not regress
         run: |
           python -m evals.run --extractor regex --name ci
-          python -m evals.compare baselines/regex.json runs/ci/summary.json --max-drop 0
+          python -m evals.compare baselines/regex.json runs/ci --max-drop 0
 
   # Runs the model eval only when the API key secret exists (it won't on forks).
   model-eval:
@@ -39,5 +39,5 @@ jobs:
         if: ${{ env.LLM_API_KEY != '' && hashFiles('baselines/model.json') != '' }}
         run: |
           python -m evals.run --extractor llm --prompt v2 --name pr
-          python -m evals.compare baselines/model.json runs/pr/summary.json --max-drop 0.02
+          python -m evals.compare baselines/model.json runs/pr --max-drop 0.02
           cat runs/pr/summary.json >> "$GITHUB_STEP_SUMMARY"
