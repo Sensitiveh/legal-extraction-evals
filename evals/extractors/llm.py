@@ -3,9 +3,16 @@
 Configured with environment variables, so the same code runs against DeepSeek,
 OpenAI, a local vLLM server, etc.:
 
-    LLM_BASE_URL   e.g. https://api.deepseek.com/v1  (default: https://api.openai.com/v1)
+    LLM_BASE_URL          e.g. https://api.deepseek.com  (default: https://api.openai.com/v1)
     LLM_API_KEY
-    LLM_MODEL      e.g. deepseek-chat, gpt-4o-mini
+    LLM_MODEL             e.g. deepseek-v4-pro, deepseek-flash, gpt-4.1-mini
+    LLM_REASONING_EFFORT  optional: low / high / max, for models that think before answering
+    LLM_THINKING          optional: enabled / disabled (DeepSeek's switch for thinking mode)
+    LLM_TIMEOUT           seconds per request (default 300; thinking models can be slow)
+
+Reasoning models return their reasoning in `reasoning_content`. In a tool-calling
+conversation DeepSeek requires it to be sent back on every later turn (it
+answers 400 otherwise), so the agent keeps it in the history.
 
 Responses are cached on disk keyed by (model, prompt version, prompt hash,
 context strategy, document id). Re-running an eval after changing the scoring
@@ -44,11 +51,19 @@ class ChatClient:
     the agent, and easy to replace with a scripted fake in tests."""
 
     def __init__(self, model: str | None = None, base_url: str | None = None,
-                 api_key: str | None = None, timeout: int = 60):
-        self.model = model or os.environ.get("LLM_MODEL", "deepseek-chat")
+                 api_key: str | None = None, timeout: int | None = None):
+        self.model = model or os.environ.get("LLM_MODEL", "deepseek-v4-pro")
         self.base_url = (base_url or os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
         self.api_key = api_key or os.environ.get("LLM_API_KEY")
-        self.timeout = timeout
+        self.timeout = timeout or int(os.environ.get("LLM_TIMEOUT", "300"))
+        self.reasoning_effort = os.environ.get("LLM_REASONING_EFFORT") or None
+        self.thinking = os.environ.get("LLM_THINKING") or None
+        self._json_mode_ok = True
+
+    @property
+    def settings(self) -> str:
+        """Part of the cache key: the same model with different effort is a different run."""
+        return f"effort={self.reasoning_effort or 'default'},thinking={self.thinking or 'default'}"
 
     def complete(self, messages: list[dict], tools: list[dict] | None = None,
                  json_mode: bool = False) -> dict:
@@ -56,16 +71,21 @@ class ChatClient:
         if not self.api_key:
             raise RuntimeError("LLM_API_KEY is not set")
         body: dict = {"model": self.model, "temperature": 0, "messages": messages}
-        if json_mode:
+        if json_mode and self._json_mode_ok:
             body["response_format"] = {"type": "json_object"}
         if tools:
             body["tools"] = tools
-        req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=json.dumps(body, ensure_ascii=False).encode(),
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-        )
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
+        if self.thinking:
+            body["thinking"] = {"type": self.thinking}
+
         for attempt in range(4):
+            req = urllib.request.Request(
+                f"{self.base_url}/chat/completions",
+                data=json.dumps(body, ensure_ascii=False).encode(),
+                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            )
             try:
                 t0 = time.monotonic()
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -76,11 +96,18 @@ class ChatClient:
                     "latency_s": round(time.monotonic() - t0, 3),
                 }
             except urllib.error.HTTPError as e:
+                if e.code == 400 and "response_format" in body:
+                    # Some models reject JSON mode (e.g. while thinking). The prompt
+                    # already asks for JSON and parse_response copes with prose around
+                    # it, so drop the flag for the rest of the run and retry.
+                    self._json_mode_ok = False
+                    body.pop("response_format")
+                    continue
                 if e.code in (429, 500, 502, 503) and attempt < 3:
                     time.sleep(2 ** attempt)
                     continue
                 raise
-        raise RuntimeError("unreachable")
+        raise RuntimeError("request failed after retries")
 
 
 class LLMExtractor:
@@ -96,7 +123,8 @@ class LLMExtractor:
         self.client = client or ChatClient(model=model, base_url=base_url, api_key=api_key, timeout=timeout)
         self.model = self.client.model
         self.use_cache = use_cache
-        self.prompt_hash = hashlib.sha256(self.prompt.encode()).hexdigest()[:10]
+        settings = getattr(self.client, "settings", "")
+        self.prompt_hash = hashlib.sha256((self.prompt + settings).encode()).hexdigest()[:10]
 
     @property
     def name(self) -> str:

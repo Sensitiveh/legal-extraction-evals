@@ -116,7 +116,8 @@ class AgentExtractor:
         self.model = self.client.model
         self.max_steps = max_steps
         self.use_cache = use_cache
-        self.prompt_hash = hashlib.sha256((self.prompt + str(max_steps)).encode()).hexdigest()[:10]
+        settings = getattr(self.client, "settings", "")
+        self.prompt_hash = hashlib.sha256((self.prompt + str(max_steps) + settings).encode()).hexdigest()[:10]
 
     @property
     def name(self) -> str:
@@ -144,7 +145,10 @@ class AgentExtractor:
                 usage[k] += (r.get("usage") or {}).get(k) or 0
             latency += r.get("latency_s") or 0.0
             msg = r["message"]
-            messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")} | {"role": "assistant"})
+            # reasoning_content must go back to the API on later turns when tools are
+            # in use (DeepSeek returns 400 without it), so keep it in the history.
+            kept = ("role", "content", "tool_calls", "reasoning_content")
+            messages.append({**{k: v for k, v in msg.items() if k in kept and v is not None}, "role": "assistant"})
 
             calls = msg.get("tool_calls") or []
             if not calls:

@@ -1,7 +1,7 @@
 """Run an extractor over the dataset and write predictions, a summary and an error log.
 
     python -m evals.run --extractor regex --name regex
-    LLM_API_KEY=... LLM_BASE_URL=https://api.deepseek.com/v1 LLM_MODEL=deepseek-chat \
+    LLM_API_KEY=... LLM_BASE_URL=https://api.deepseek.com LLM_MODEL=deepseek-v4-pro \
         python -m evals.run --extractor llm --prompt v2 --name deepseek-v2
 """
 

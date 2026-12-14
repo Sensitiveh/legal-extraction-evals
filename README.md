@@ -112,8 +112,8 @@ Any OpenAI-compatible endpoint works. Configuration is through environment varia
 
 ```bash
 export LLM_API_KEY=...
-export LLM_BASE_URL=https://api.deepseek.com/v1   # or https://api.openai.com/v1, a local vLLM, ...
-export LLM_MODEL=deepseek-chat
+export LLM_BASE_URL=https://api.deepseek.com   # or https://api.openai.com/v1, a local vLLM, ...
+export LLM_MODEL=deepseek-v4-pro
 
 make llm-v1 llm-v2 && make compare               # does the detailed prompt help, and on which fields?
 make llm-focused && make compare-context         # same accuracy with a fraction of the tokens?
@@ -121,6 +121,8 @@ make agent && make compare-agent                 # tool use vs. one shot
 ```
 
 Add `--verify` to any `python -m evals.run` command to put the verifier behind the model.
+
+For models that reason before answering, `LLM_REASONING_EFFORT` (low / high / max) and, on DeepSeek, `LLM_THINKING` (enabled / disabled) are passed through. Both are part of the cache key, so "same model, more thinking" is its own run and can be compared like any other. In tool-calling runs the model's `reasoning_content` is kept in the history, which DeepSeek requires.
 
 ### Three ways of giving the model the document
 

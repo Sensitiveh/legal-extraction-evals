@@ -76,3 +76,24 @@ def test_heuristic_agent_end_to_end_on_the_dataset():
     assert summary["by_length_accuracy"]["long"]["judgment_date"] == 1.0
     assert summary["fields"]["court"]["f1"] == 1.0
     assert summary["grounded_rate"] > 0.9
+
+
+class RecordingClient(ScriptedClient):
+    """Remembers what history it was sent on each turn."""
+
+    def __init__(self, replies):
+        super().__init__(replies)
+        self.seen = []
+
+    def complete(self, messages, tools=None, json_mode=False):
+        self.seen.append([dict(m) for m in messages])
+        return super().complete(messages, tools, json_mode)
+
+
+def test_reasoning_content_is_sent_back_on_later_turns():
+    first = _reply([_call(1, "read", {"start": 1, "end": 1})])
+    first["message"]["reasoning_content"] = "先看表头。"
+    client = RecordingClient([first, _reply([_call(2, "submit", {})])])
+    AgentExtractor(client=client).extract("第一行", "d5")
+    assistant_turns = [m for m in client.seen[1] if m["role"] == "assistant"]
+    assert assistant_turns[0]["reasoning_content"] == "先看表头。"

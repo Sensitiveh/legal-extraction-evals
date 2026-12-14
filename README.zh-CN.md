@@ -112,8 +112,8 @@
 
 ```bash
 export LLM_API_KEY=...
-export LLM_BASE_URL=https://api.deepseek.com/v1   # 也可以是 https://api.openai.com/v1、本地 vLLM 等
-export LLM_MODEL=deepseek-chat
+export LLM_BASE_URL=https://api.deepseek.com   # 也可以是 https://api.openai.com/v1、本地 vLLM 等
+export LLM_MODEL=deepseek-v4-pro
 
 make llm-v1 llm-v2 && make compare               # 详细版提示词有没有用？对哪些字段有用？
 make llm-focused && make compare-context         # 只用一小部分 token，准确率能不能保持？
@@ -121,6 +121,8 @@ make agent && make compare-agent                 # 工具检索和单次调用�
 ```
 
 在任何 `python -m evals.run` 命令后面加上 `--verify`，就可以把校验器接在模型后面。
+
+对于先思考再回答的推理模型，可以用 `LLM_REASONING_EFFORT`（low / high / max）设置思考强度；在 DeepSeek 上还可以用 `LLM_THINKING`（enabled / disabled）开关思考模式。这两个设置都会计入缓存键，所以"同一个模型、思考更多"会被当成一次独立的运行，可以像其他运行一样拿来比较。调用工具时，模型返回的 `reasoning_content` 会保留在对话历史里，这是 DeepSeek 的要求。
 
 ### 三种把文书交给模型的方式
 
