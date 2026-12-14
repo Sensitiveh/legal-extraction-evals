@@ -2,7 +2,7 @@
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
 
@@ -90,7 +90,8 @@ class _SlowOnceHandler(BaseHTTPRequestHandler):
 
 def test_a_stalled_request_is_retried():
     _SlowOnceHandler.calls = 0
-    srv = HTTPServer(("127.0.0.1", 0), _SlowOnceHandler)
+    # Threading server: the retry must not queue behind the stalled first request.
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _SlowOnceHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         client = ChatClient(model="m", base_url=f"http://127.0.0.1:{srv.server_port}", api_key="k", timeout=1)
@@ -104,7 +105,8 @@ def test_a_stalled_request_is_retried():
 def test_gives_up_after_the_retry_budget(monkeypatch):
     monkeypatch.setenv("LLM_RETRIES", "0")
     _SlowOnceHandler.calls = 0
-    srv = HTTPServer(("127.0.0.1", 0), _SlowOnceHandler)
+    # Threading server: the retry must not queue behind the stalled first request.
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _SlowOnceHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         client = ChatClient(model="m", base_url=f"http://127.0.0.1:{srv.server_port}", api_key="k", timeout=1)
