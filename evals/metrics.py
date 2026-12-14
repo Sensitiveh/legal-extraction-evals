@@ -105,6 +105,7 @@ def aggregate(docs: list[dict], scored: list[dict]) -> dict:
     grounded = present = 0
     doc_exact = 0
     by_slice: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    by_length: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
 
     for doc, res in zip(docs, scored):
         all_ok = True
@@ -118,9 +119,11 @@ def aggregate(docs: list[dict], scored: list[dict]) -> dict:
                 grounded += int(r["grounded"])
             ok = r["outcome"] in ("tp", "tn")
             all_ok &= ok
-            cell = by_slice[doc["slice"]["kind"]][f]
-            cell[0] += int(ok)
-            cell[1] += 1
+            length = "long" if doc["slice"].get("long") else "short"
+            for table, key in ((by_slice, doc["slice"]["kind"]), (by_length, length)):
+                cell = table[key][f]
+                cell[0] += int(ok)
+                cell[1] += 1
         doc_exact += int(all_ok)
 
     fields = {f: _prf(counts[f]) for f in FIELDS}
@@ -132,5 +135,8 @@ def aggregate(docs: list[dict], scored: list[dict]) -> dict:
         "grounded_rate": round(grounded / present, 4) if present else 0.0,
         "by_kind_accuracy": {
             k: {f: round(ok / n, 4) for f, (ok, n) in v.items()} for k, v in sorted(by_slice.items())
+        },
+        "by_length_accuracy": {
+            k: {f: round(ok / n, 4) for f, (ok, n) in v.items()} for k, v in sorted(by_length.items())
         },
     }

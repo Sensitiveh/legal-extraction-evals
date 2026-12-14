@@ -12,6 +12,10 @@ practice:
     is whoever was 原审原告, which is not always the appellant
   * dismissed claims: there is no awarded amount, and the right answer is null
   * scanned/OCR'd copies with stray spaces inside the case number
+  * long judgments: a 证据 list full of dates and amounts, and an appendix after
+    the signature quoting statutes and another court's judgment (its own case
+    number, amount and date). The answer is near the top and in the middle; the
+    most recent-looking date and the last amount in the file are both wrong.
 
 Run `python -m evals.generate` to rebuild data/judgments.jsonl. The output is
 deterministic for a given seed; tests check that the committed file matches.
@@ -27,6 +31,18 @@ from pathlib import Path
 
 DEFAULT_SEED = 20261214
 DEFAULT_N = 60
+DEFAULT_N_LONG = 20
+
+LAW_ARTICLES = [
+    ("《中华人民共和国民法典》第五百零九条第一款",
+     "当事人应当按照约定全面履行自己的义务。"),
+    ("《中华人民共和国民法典》第五百七十七条",
+     "当事人一方不履行合同义务或者履行合同义务不符合约定的，应当承担继续履行、采取补救措施或者赔偿损失等违约责任。"),
+    ("《中华人民共和国民事诉讼法》第六十七条第一款",
+     "当事人对自己提出的主张，有责任提供证据。"),
+]
+EVIDENCE_KINDS = ["银行转账凭证", "微信聊天记录截图", "送货单", "对账单", "发票", "催款函及邮寄凭证",
+                  "付款计划确认书", "验收单", "补充协议", "电子邮件往来记录"]
 
 # (province, first-instance court, court code, appeal court, appeal code)
 COURTS = [
@@ -133,7 +149,42 @@ def ocr_noise(rng: random.Random, s: str) -> str:
     return "".join(chars)
 
 
-def make_doc(rng: random.Random, idx: int) -> dict:
+def evidence_block(rng: random.Random, plaintiff: str, defendant: str, start: date) -> list[str]:
+    """A long 证据 section: lots of dates and amounts that are NOT the answer."""
+    lines = ["原告为证明其主张，向本院提交了以下证据："]
+    d = start - timedelta(days=rng.randrange(200, 500))
+    for i in range(rng.randint(30, 60)):
+        d += timedelta(days=rng.randrange(5, 30))
+        amt = rng.randrange(1, 90) * 1000 + rng.choice([0, 500])
+        kind = rng.choice(EVIDENCE_KINDS)
+        lines.append(f"证据{i + 1}：{kind}，显示{ar_date(d)}{rng.choice([plaintiff, defendant])}"
+                     f"{rng.choice(['支付', '确认', '结算', '开具'])}款项{amt:,}元，拟证明双方存在持续交易及款项往来。")
+    lines.append(f"被告{defendant}对证据的真实性无异议，但对证明目的有异议，认为部分款项已经结清。")
+    lines.append("本院对上述证据的真实性予以确认，对其证明力结合全案事实综合认定。")
+    return lines
+
+
+def appendix_block(rng: random.Random, prov: str) -> list[str]:
+    """Material after the signature block: statutes and a cited judgment with its own
+    case number, court, amount and date. Everything here is a distractor."""
+    _, other_court, other_code, _, _ = rng.choice([c for c in COURTS if c[0] == prov])
+    other_date = date(2025, 1, 10) + timedelta(days=rng.randrange(0, 300))
+    other_amount = rng.randrange(5, 300) * 10000
+    lines = ["", "附：本判决适用的法律条文"]
+    for name, text in rng.sample(LAW_ARTICLES, 2):
+        lines.append(f"{name}　{text}")
+    lines += [
+        "",
+        "附：参考类案（节选）",
+        f"（2025）{other_code}民初{rng.randrange(100, 9999)}号 {other_court}",
+        f"原告：{company(rng, prov)}。被告：{company(rng, prov)}。",
+        f"判决：被告于判决生效之日起十日内支付原告货款{other_amount:,}元。",
+        cn_date(other_date),
+    ]
+    return lines
+
+
+def make_doc(rng: random.Random, idx: int, long: bool = False) -> dict:
     prov, court1, code1, court2, code2 = rng.choice(COURTS)
     dispute, money_word, fact_tpl = rng.choice(DISPUTES)
 
@@ -201,6 +252,8 @@ def make_doc(rng: random.Random, idx: int) -> dict:
             f"{fmt_amount(rng, first_award, 'comma')}。"
         )
         fix = "一审认定的部分款项缺乏证据支持" if appellant_is_defendant else "一审对部分已到期款项未予支持不当"
+        if long:
+            lines += evidence_block(rng, plaintiff, defendant, filed)
         lines.append(f"本院经审理查明：{facts}。{fix}，本院予以纠正。")
         lines.append("")
         lines.append("综上所述，上诉人的上诉请求部分成立。依照《中华人民共和国民事诉讼法》第一百七十七条第一款第二项之规定，判决如下：")
@@ -227,6 +280,8 @@ def make_doc(rng: random.Random, idx: int) -> dict:
             f"原告{plaintiff}向本院提出诉讼请求：1.判令被告支付{money_word}"
             f"{fmt_amount(rng, claim, 'comma')}；2.本案诉讼费用由被告负担。"
         )
+        if long:
+            lines += evidence_block(rng, plaintiff, defendant, filed)
         lines.append(f"本院经审理认定事实如下：{facts}。")
         lines.append("")
         if kind == "first_award":
@@ -247,10 +302,12 @@ def make_doc(rng: random.Random, idx: int) -> dict:
 
     lines += ["", "审 判 长  " + person(rng), "审 判 员  " + person(rng), "", cn_date(judged, zero="○" if rng.random() < 0.35 else "〇"),
               "书 记 员  " + person(rng)]
+    if long:
+        lines += appendix_block(rng, prov)
 
     return {
         "id": f"doc-{idx:03d}",
-        "slice": {"kind": kind, "amount_style": amount_style, "ocr_noise": noisy},
+        "slice": {"kind": kind, "amount_style": amount_style, "ocr_noise": noisy, "long": long},
         "text": "\n".join(lines),
         "gold": {
             "case_number": case_no,
@@ -263,19 +320,25 @@ def make_doc(rng: random.Random, idx: int) -> dict:
     }
 
 
-def generate(n: int = DEFAULT_N, seed: int = DEFAULT_SEED) -> list[dict]:
+def generate(n: int = DEFAULT_N, seed: int = DEFAULT_SEED, n_long: int = DEFAULT_N_LONG) -> list[dict]:
+    """The first n documents are unchanged from v0.1; long ones are appended after
+    them from a separate random stream, so earlier results stay comparable."""
     rng = random.Random(seed)
-    return [make_doc(rng, i + 1) for i in range(n)]
+    docs = [make_doc(rng, i + 1) for i in range(n)]
+    long_rng = random.Random(seed + 1)
+    docs += [make_doc(long_rng, n + i + 1, long=True) for i in range(n_long)]
+    return docs
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--n", type=int, default=DEFAULT_N)
+    ap.add_argument("--n-long", type=int, default=DEFAULT_N_LONG)
     ap.add_argument("--seed", type=int, default=DEFAULT_SEED)
     ap.add_argument("--out", type=Path, default=Path("data/judgments.jsonl"))
     args = ap.parse_args()
 
-    docs = generate(args.n, args.seed)
+    docs = generate(args.n, args.seed, args.n_long)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as f:
         for d in docs:

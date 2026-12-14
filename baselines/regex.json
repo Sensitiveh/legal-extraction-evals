@@ -1,15 +1,15 @@
 {
   "extractor": "regex",
-  "n_docs": 60,
+  "n_docs": 80,
   "fields": {
     "case_number": {
-      "precision": 0.9348,
-      "recall": 0.7167,
-      "f1": 0.8113,
-      "accuracy": 0.7167,
+      "precision": 0.8939,
+      "recall": 0.7375,
+      "f1": 0.8082,
+      "accuracy": 0.7375,
       "counts": {
-        "tp": 43,
-        "fp": 3,
+        "tp": 59,
+        "fp": 7,
         "fn": 14,
         "tn": 0
       }
@@ -20,126 +20,144 @@
       "f1": 1.0,
       "accuracy": 1.0,
       "counts": {
-        "tp": 60,
+        "tp": 80,
         "fp": 0,
         "fn": 0,
         "tn": 0
       }
     },
     "plaintiff": {
-      "precision": 1.0,
-      "recall": 0.75,
-      "f1": 0.8571,
-      "accuracy": 0.75,
+      "precision": 0.8923,
+      "recall": 0.725,
+      "f1": 0.8,
+      "accuracy": 0.725,
       "counts": {
-        "tp": 45,
-        "fp": 0,
+        "tp": 58,
+        "fp": 7,
         "fn": 15,
         "tn": 0
       }
     },
     "defendant": {
-      "precision": 1.0,
-      "recall": 0.75,
-      "f1": 0.8571,
-      "accuracy": 0.75,
+      "precision": 0.8923,
+      "recall": 0.725,
+      "f1": 0.8,
+      "accuracy": 0.725,
       "counts": {
-        "tp": 45,
-        "fp": 0,
+        "tp": 58,
+        "fp": 7,
         "fn": 15,
         "tn": 0
       }
     },
     "amount": {
-      "precision": 0.7667,
+      "precision": 0.8,
       "recall": 1.0,
-      "f1": 0.8679,
-      "accuracy": 0.7667,
+      "f1": 0.8889,
+      "accuracy": 0.8,
       "counts": {
-        "tp": 46,
-        "fp": 14,
+        "tp": 64,
+        "fp": 16,
         "fn": 0,
         "tn": 0
       }
     },
     "judgment_date": {
-      "precision": 0.5667,
-      "recall": 0.5667,
-      "f1": 0.5667,
-      "accuracy": 0.5667,
+      "precision": 0.425,
+      "recall": 0.425,
+      "f1": 0.425,
+      "accuracy": 0.425,
       "counts": {
         "tp": 34,
-        "fp": 26,
+        "fp": 46,
         "fn": 0,
         "tn": 0
       }
     }
   },
-  "macro_f1": 0.8267,
-  "doc_exact_match": 0.2333,
+  "macro_f1": 0.787,
+  "doc_exact_match": 0.175,
   "grounded_rate": 1.0,
   "by_kind_accuracy": {
     "appeal_modified": {
-      "case_number": 0.8,
+      "case_number": 0.7727,
       "court": 1.0,
       "plaintiff": 0.0,
       "defendant": 0.0,
       "amount": 1.0,
-      "judgment_date": 0.6667
+      "judgment_date": 0.4545
     },
     "first_award": {
-      "case_number": 0.7419,
+      "case_number": 0.7619,
       "court": 1.0,
       "plaintiff": 1.0,
       "defendant": 1.0,
       "amount": 1.0,
-      "judgment_date": 0.6452
+      "judgment_date": 0.4762
     },
     "first_dismissed": {
-      "case_number": 0.5714,
+      "case_number": 0.625,
       "court": 1.0,
       "plaintiff": 1.0,
       "defendant": 1.0,
       "amount": 0.0,
-      "judgment_date": 0.2857
+      "judgment_date": 0.25
+    }
+  },
+  "by_length_accuracy": {
+    "long": {
+      "case_number": 0.8,
+      "court": 1.0,
+      "plaintiff": 0.65,
+      "defendant": 0.65,
+      "amount": 0.9,
+      "judgment_date": 0.0
+    },
+    "short": {
+      "case_number": 0.7167,
+      "court": 1.0,
+      "plaintiff": 0.75,
+      "defendant": 0.75,
+      "amount": 0.7667,
+      "judgment_date": 0.5667
     }
   },
   "ci95": {
     "macro_f1": [
-      0.7891,
-      0.8633
+      0.7504,
+      0.8214
     ],
     "doc_exact_match": [
-      0.1333,
-      0.35
+      0.1,
+      0.2625
     ],
     "grounded_rate": [
       1.0,
       1.0
     ],
     "case_number_f1": [
-      0.717,
-      0.8929
+      0.7222,
+      0.8844
     ],
     "court_f1": [
       1.0,
       1.0
     ],
     "plaintiff_f1": [
-      0.7755,
-      0.9189
+      0.7132,
+      0.8784
     ],
     "defendant_f1": [
-      0.7755,
-      0.9189
+      0.7132,
+      0.8784
     ],
     "amount_f1": [
-      0.7879,
-      0.9286
+      0.8319,
+      0.9404
     ],
     "judgment_date_f1": [
-      0.4333,
-      0.6833
+      0.3125,
+      0.5375
     ]
   }
 }
