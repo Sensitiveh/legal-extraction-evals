@@ -97,3 +97,17 @@ def test_reasoning_content_is_sent_back_on_later_turns():
     AgentExtractor(client=client).extract("第一行", "d5")
     assistant_turns = [m for m in client.seen[1] if m["role"] == "assistant"]
     assert assistant_turns[0]["reasoning_content"] == "先看表头。"
+
+
+def test_usage_sums_cache_hits_and_reasoning_across_turns():
+    def turn(tool_calls):
+        r = _reply(tool_calls)
+        r["usage"] = {"prompt_tokens": 100, "completion_tokens": 30, "prompt_cache_hit_tokens": 80,
+                      "completion_tokens_details": {"reasoning_tokens": 25}}
+        return r
+
+    client = ScriptedClient([turn([_call(1, "read", {"start": 1, "end": 1})]), turn([_call(2, "submit", {})])])
+    meta = AgentExtractor(client=client).extract("x", "d6")["_meta"]
+    assert meta["usage"]["prompt_tokens"] == 200
+    assert meta["usage"]["prompt_cache_hit_tokens"] == 160
+    assert meta["usage"]["completion_tokens_details"]["reasoning_tokens"] == 50

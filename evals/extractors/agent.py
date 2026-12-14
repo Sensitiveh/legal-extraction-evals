@@ -134,15 +134,21 @@ class AgentExtractor:
             {"role": "system", "content": self.prompt},
             {"role": "user", "content": f"The judgment has {len(doc.lines)} lines. Extract the six fields."},
         ]
-        usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        usage: dict = {"prompt_tokens": 0, "completion_tokens": 0}
+        reasoning = 0
         latency = 0.0
         tool_chars = 0
         answer = None
 
         for step in range(1, self.max_steps + 1):
             r = self.client.complete(messages, tools=TOOLS)
-            for k in usage:
-                usage[k] += (r.get("usage") or {}).get(k) or 0
+            u = r.get("usage") or {}
+            # Sum every numeric field the API reports (cache hits, cache misses, ...),
+            # not just the two everyone has; reasoning tokens sit one level down.
+            for k, v in u.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    usage[k] = usage.get(k, 0) + v
+            reasoning += (u.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
             latency += r.get("latency_s") or 0.0
             msg = r["message"]
             # reasoning_content must go back to the API on later turns when tools are
@@ -173,6 +179,8 @@ class AgentExtractor:
             if answer is not None:
                 break
 
+        if reasoning:
+            usage["completion_tokens_details"] = {"reasoning_tokens": reasoning}
         return {
             "answer": answer,
             "steps": step,
