@@ -114,3 +114,34 @@ def test_gives_up_after_the_retry_budget(monkeypatch):
             client.complete([{"role": "user", "content": "x"}])
     finally:
         srv.shutdown()
+
+
+class _DropOnceHandler(BaseHTTPRequestHandler):
+    calls = 0
+
+    def do_POST(self):
+        type(self).calls += 1
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if type(self).calls == 1:
+            self.connection.close()  # drop the connection without a response
+            return
+        out = json.dumps({"choices": [{"message": {"role": "assistant", "content": "{}"}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_a_dropped_connection_is_retried():
+    _DropOnceHandler.calls = 0
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _DropOnceHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        client = ChatClient(model="m", base_url=f"http://127.0.0.1:{srv.server_port}", api_key="k", timeout=5)
+        assert client.complete([{"role": "user", "content": "x"}])["message"]["content"] == "{}"
+        assert _DropOnceHandler.calls == 2
+    finally:
+        srv.shutdown()

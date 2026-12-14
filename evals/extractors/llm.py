@@ -9,7 +9,7 @@ OpenAI, a local vLLM server, etc.:
     LLM_REASONING_EFFORT  optional: low / high / max, for models that think before answering
     LLM_THINKING          optional: enabled / disabled (DeepSeek's switch for thinking mode)
     LLM_TIMEOUT           seconds per request before giving up on it (default 240)
-    LLM_RETRIES           how many times a timed-out request is retried (default 2)
+    LLM_RETRIES           how many times a timed-out or dropped request is retried (default 2)
 
 Reasoning models return their reasoning in `reasoning_content`. In a tool-calling
 conversation DeepSeek requires it to be sent back on every later turn (it
@@ -30,10 +30,12 @@ Only the standard library is used, so CI doesn't need extra packages.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -46,6 +48,12 @@ CONTEXTS = ("full", "focused")
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 CACHE_DIR = Path(".cache/llm")
+
+
+# Failures where the same request usually succeeds a moment later: a stalled
+# read, or a connection the server or a proxy dropped mid-response.
+TRANSIENT = (TimeoutError, socket.timeout, ConnectionError, http.client.RemoteDisconnected,
+             http.client.IncompleteRead, ssl.SSLEOFError, ssl.SSLZeroReturnError)
 
 
 class ChatClient:
@@ -116,13 +124,17 @@ class ChatClient:
                     time.sleep(2 ** server_errors)
                     continue
                 raise
-            except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
+            except (TimeoutError, socket.timeout, urllib.error.URLError, ConnectionError,
+                    http.client.HTTPException, ssl.SSLError) as e:
                 reason = getattr(e, "reason", e)
-                if not isinstance(reason, (TimeoutError, socket.timeout)):
+                if not isinstance(reason, TRANSIENT):
                     raise
                 timeouts += 1
                 if timeouts > self.timeout_retries:
-                    raise TimeoutError(f"timed out {timeouts} times, {self.timeout}s each") from e
+                    if isinstance(reason, (TimeoutError, socket.timeout)):
+                        raise TimeoutError(f"timed out {timeouts} times, {self.timeout}s each") from e
+                    raise
+                time.sleep(2)
 
 
 class LLMExtractor:

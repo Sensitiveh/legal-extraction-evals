@@ -46,6 +46,11 @@ def format_table(summary: dict) -> str:
         parts = [f"mean input {cost['mean_input_chars']:,} chars"]
         if "prompt_tokens" in cost:
             parts.append(f"{cost['prompt_tokens']:,} prompt + {cost['completion_tokens']:,} completion tokens")
+        if "prompt_cache_hit_tokens" in cost and cost.get("prompt_tokens"):
+            share = cost["prompt_cache_hit_tokens"] / cost["prompt_tokens"]
+            parts.append(f"{share:.0%} of prompt tokens from cache")
+        if "reasoning_tokens" in cost:
+            parts.append(f"{cost['reasoning_tokens']:,} of completion spent reasoning")
         if "mean_steps" in cost:
             parts.append(f"{cost['mean_steps']} tool steps per document")
         if "latency_p50_s" in cost:
@@ -108,6 +113,16 @@ def usage_summary(docs: list[dict], preds: list[dict]) -> dict:
     if prompt:
         out["prompt_tokens"] = sum(x or 0 for x in prompt)
         out["completion_tokens"] = sum(x or 0 for x in completion)
+        # DeepSeek bills repeated prompt prefixes at a fraction of the price. For a
+        # tool loop that resends its history every turn this changes the real cost a
+        # lot, so report it when the API says.
+        hits = [m["usage"].get("prompt_cache_hit_tokens") for m in metas if m.get("usage")]
+        if any(h is not None for h in hits):
+            out["prompt_cache_hit_tokens"] = sum(h or 0 for h in hits)
+        reasoning = [((m["usage"].get("completion_tokens_details") or {}).get("reasoning_tokens"))
+                     for m in metas if m.get("usage")]
+        if any(r is not None for r in reasoning):
+            out["reasoning_tokens"] = sum(r or 0 for r in reasoning)
     steps = [m["steps"] for m in metas if m.get("steps")]
     if steps:
         out["mean_steps"] = round(sum(steps) / len(steps), 2)

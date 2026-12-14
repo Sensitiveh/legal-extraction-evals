@@ -104,7 +104,9 @@ def main() -> None:
     print(table)
     cb, cc = base.get("cost") or {}, cand.get("cost") or {}
     for key, label in (("mean_input_chars", "mean input chars"), ("prompt_tokens", "prompt tokens"),
-                       ("latency_p50_s", "latency p50 (s)")):
+                       ("prompt_cache_hit_tokens", "  of which cache hits"),
+                       ("completion_tokens", "completion tokens"), ("reasoning_tokens", "  of which reasoning"),
+                       ("latency_p50_s", "latency p50 (s)"), ("latency_p95_s", "latency p95 (s)")):
         if key in cb and key in cc:
             print(f"{label}: {cb[key]:,} -> {cc[key]:,}")
     if paired:
