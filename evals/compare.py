@@ -96,6 +96,11 @@ def main() -> None:
 
     table, failures = compare(base, cand, args.max_drop, paired)
     print(table)
+    cb, cc = base.get("cost") or {}, cand.get("cost") or {}
+    for key, label in (("mean_input_chars", "mean input chars"), ("prompt_tokens", "prompt tokens"),
+                       ("latency_p50_s", "latency p50 (s)")):
+        if key in cb and key in cc:
+            print(f"{label}: {cb[key]:,} -> {cc[key]:,}")
     if paired:
         print("\nPaired bootstrap over documents (2,000 resamples). "
               "p(not better) below ~0.05 means the gain is unlikely to be noise.")

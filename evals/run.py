@@ -40,7 +40,32 @@ def format_table(summary: dict) -> str:
                 f" · grounded {summary['grounded_rate']:.1%} · n={summary['n_docs']}")
     if ci:
         rows.append("(brackets: 95% bootstrap interval over documents)")
+    cost = summary.get("cost")
+    if cost:
+        parts = [f"mean input {cost['mean_input_chars']:,} chars"]
+        if "prompt_tokens" in cost:
+            parts.append(f"{cost['prompt_tokens']:,} prompt + {cost['completion_tokens']:,} completion tokens")
+        if "latency_p50_s" in cost:
+            parts.append(f"latency p50 {cost['latency_p50_s']:.2f}s / p95 {cost['latency_p95_s']:.2f}s")
+        rows.append("cost: " + " · ".join(parts))
     return "\n".join(rows)
+
+
+def usage_summary(docs: list[dict], preds: list[dict]) -> dict:
+    """Tokens, characters sent and latency. Regex runs report characters only."""
+    metas = [p.get("_meta") or {} for p in preds]
+    chars = [m.get("input_chars") or len(d["text"]) for d, m in zip(docs, metas)]
+    out = {"mean_input_chars": round(sum(chars) / len(chars)) if chars else 0}
+    prompt = [m["usage"].get("prompt_tokens") for m in metas if m.get("usage")]
+    completion = [m["usage"].get("completion_tokens") for m in metas if m.get("usage")]
+    latency = sorted(m["latency_s"] for m in metas if m.get("latency_s") is not None)
+    if prompt:
+        out["prompt_tokens"] = sum(x or 0 for x in prompt)
+        out["completion_tokens"] = sum(x or 0 for x in completion)
+    if latency:
+        out["latency_p50_s"] = latency[len(latency) // 2]
+        out["latency_p95_s"] = latency[min(len(latency) - 1, int(len(latency) * 0.95))]
+    return out
 
 
 def error_log(docs: list[dict], scored: list[dict]) -> str:
@@ -64,6 +89,8 @@ def main() -> None:
     ap.add_argument("--extractor", choices=["regex", "llm"], default="regex")
     ap.add_argument("--prompt", default="v2", help="prompt version under prompts/ (llm only)")
     ap.add_argument("--model", default=None, help="overrides LLM_MODEL")
+    ap.add_argument("--context", choices=["full", "focused"], default="full",
+                    help="what part of each judgment the model sees (llm only)")
     ap.add_argument("--data", type=Path, default=Path("data/judgments.jsonl"))
     ap.add_argument("--name", required=True, help="output folder under runs/")
     ap.add_argument("--limit", type=int, default=None)
@@ -78,7 +105,8 @@ def main() -> None:
         label = "regex"
     else:
         from .extractors.llm import LLMExtractor
-        ex = LLMExtractor(prompt_version=args.prompt, model=args.model, use_cache=not args.no_cache)
+        ex = LLMExtractor(prompt_version=args.prompt, model=args.model, use_cache=not args.no_cache,
+                          context=args.context)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             preds = list(pool.map(lambda d: ex.extract(d["text"], d["id"]), docs))
         label = ex.name
@@ -86,6 +114,7 @@ def main() -> None:
     scored = [score_doc(d, p) for d, p in zip(docs, preds)]
     summary = {"extractor": label, **aggregate(docs, scored)}
     summary["ci95"] = bootstrap_ci(docs, scored)
+    summary["cost"] = usage_summary(docs, preds)
 
     out = Path("runs") / args.name
     out.mkdir(parents=True, exist_ok=True)

@@ -7,9 +7,14 @@ OpenAI, a local vLLM server, etc.:
     LLM_API_KEY
     LLM_MODEL      e.g. deepseek-chat, gpt-4o-mini
 
-Responses are cached on disk keyed by (model, prompt version, document id, prompt
-hash). Re-running an eval after changing the scoring code costs nothing, and a
-changed prompt never reuses stale answers.
+Responses are cached on disk keyed by (model, prompt version, prompt hash,
+context strategy, document id). Re-running an eval after changing the scoring
+code costs nothing, and a changed prompt never reuses stale answers. Token usage
+and latency are cached with the answer, so cost numbers survive re-scoring too.
+
+Context strategies:
+    full     the whole judgment
+    focused  header + operative part + signature only (see evals/sections.py)
 
 Only the standard library is used, so CI doesn't need extra packages.
 """
@@ -26,6 +31,9 @@ import urllib.request
 from pathlib import Path
 
 from ..normalize import FIELDS
+from ..sections import focused_context
+
+CONTEXTS = ("full", "focused")
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 CACHE_DIR = Path(".cache/llm")
@@ -34,7 +42,10 @@ CACHE_DIR = Path(".cache/llm")
 class LLMExtractor:
     def __init__(self, prompt_version: str = "v2", model: str | None = None,
                  base_url: str | None = None, api_key: str | None = None,
-                 use_cache: bool = True, timeout: int = 60):
+                 use_cache: bool = True, timeout: int = 60, context: str = "full"):
+        if context not in CONTEXTS:
+            raise ValueError(f"context must be one of {CONTEXTS}")
+        self.context = context
         self.prompt_version = prompt_version
         self.prompt = (PROMPTS_DIR / f"{prompt_version}.md").read_text(encoding="utf-8")
         self.model = model or os.environ.get("LLM_MODEL", "deepseek-chat")
@@ -46,13 +57,15 @@ class LLMExtractor:
 
     @property
     def name(self) -> str:
-        return f"{self.model}@{self.prompt_version}"
+        suffix = "" if self.context == "full" else f"+{self.context}"
+        return f"{self.model}@{self.prompt_version}{suffix}"
 
     def _cache_path(self, doc_id: str) -> Path:
         safe_model = re.sub(r"[^\w.-]", "_", self.model)
-        return CACHE_DIR / safe_model / f"{self.prompt_version}-{self.prompt_hash}" / f"{doc_id}.json"
+        return (CACHE_DIR / safe_model / f"{self.prompt_version}-{self.prompt_hash}" / self.context
+                / f"{doc_id}.json")
 
-    def _call(self, text: str) -> str:
+    def _call(self, text: str) -> dict:
         if not self.api_key:
             raise RuntimeError("LLM_API_KEY is not set")
         body = {
@@ -71,9 +84,14 @@ class LLMExtractor:
         )
         for attempt in range(4):
             try:
+                t0 = time.monotonic()
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     data = json.load(resp)
-                return data["choices"][0]["message"]["content"]
+                return {
+                    "content": data["choices"][0]["message"]["content"],
+                    "usage": data.get("usage") or {},
+                    "latency_s": round(time.monotonic() - t0, 3),
+                }
             except urllib.error.HTTPError as e:
                 if e.code in (429, 500, 502, 503) and attempt < 3:
                     time.sleep(2 ** attempt)
@@ -82,14 +100,19 @@ class LLMExtractor:
         raise RuntimeError("unreachable")
 
     def extract(self, text: str, doc_id: str) -> dict:
+        """Returns {field: {value, evidence}} plus a "_meta" entry with usage."""
         path = self._cache_path(doc_id)
         if self.use_cache and path.exists():
-            raw = path.read_text(encoding="utf-8")
+            record = json.loads(path.read_text(encoding="utf-8"))
         else:
-            raw = self._call(text)
+            context = focused_context(text) if self.context == "focused" else text
+            record = self._call(context)
+            record["input_chars"] = len(context)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(raw, encoding="utf-8")
-        return parse_response(raw)
+            path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        out = parse_response(record["content"])
+        out["_meta"] = {k: record.get(k) for k in ("usage", "latency_s", "input_chars")}
+        return out
 
 
 def parse_response(raw: str) -> dict:
