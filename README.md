@@ -106,6 +106,52 @@ Every field reaches precision 1.000. Macro F1 goes from 0.787 to 0.854 (paired �
 
 There's a test that the verifier never removes a correct, well-quoted answer, and another that regex + verifier makes no confident mistakes on any of the 80 documents.
 
+## Results with a model
+
+DeepSeek `deepseek-v4-pro` with `reasoning_effort=max`, all 80 documents, run on 14 December 2026. Costs are estimates at DeepSeek's off-peak list prices on that date (input $0.66 per million tokens, $0.022 on a cache hit, output $1.98); peak hours cost twice as much. Thinking mode ignores `temperature`, so a fresh run can differ slightly. The numbers here come from the cached responses.
+
+### The prompt matters more than anything else here
+
+`make compare`, v1 (field names only) against v2 (fields defined the way a lawyer would), paired over the same 80 documents:
+
+| | v1 | v2 | Δ | 95% CI of Δ | p(not better) |
+|---|---|---|---|---|---|
+| amount F1 | 0.847 | 1.000 | +0.153 | [+0.088, +0.230] | 0.000 |
+| other five fields F1 | 1.000 | 1.000 | – | | |
+| macro F1 | 0.975 | 1.000 | +0.025 | [+0.015, +0.038] | 0.000 |
+| all six right | 76.2% | 100% | +23.8 pts | [+15.0, +33.8] | 0.000 |
+| grounded | 99.8% | 100% | +0.2 pts | [+0.0, +0.6] | 0.376 |
+
+With v1 the model got five fields right on every document and the amount wrong on 19. Sixteen of those are the dismissed cases: there is no award, and v1 gave an amount anyway, because nothing in the prompt said a dismissal means `null`. The other three are amounts on judgments that did order a payment. v2 fixes all of them. The grounded-rate difference is one document and isn't significant.
+
+v2 also *thinks less*: reasoning tokens fell from 166,448 to 119,813 (−28%) and p95 latency from 65.7 s to 39.1 s. A precise definition removes the deliberation over which number is meant. The longer v2 prompt costs more input tokens (79,082 → 123,162), but half of them are served from DeepSeek's prefix cache, and output dominates the bill. Estimated cost for 80 documents: **v1 $0.41, v2 $0.31**.
+
+### Three ways of giving the model the document
+
+All three use the v2 prompt and all three get 100% on every field, so the comparison is about cost and latency:
+
+| | full judgment | focused (`--context focused`) | agent (`--extractor agent`) |
+|---|---|---|---|
+| all six right | 100% | 100% | 100% |
+| characters sent per document | 1,347 | 305 | 756 (tool results) |
+| prompt tokens | 123,162 | 74,474 | 439,639 |
+| of which cache hits | 60,928 (49%) | 54,528 (73%) | ~386,900 (88%) |
+| completion tokens | 134,594 | 130,942 | 61,743 |
+| of which reasoning | 119,813 | 116,804 | 27,027 |
+| latency p50 / p95 | 20.5 s / 39.1 s | 21.0 s / 43.8 s | 15.1 s / 21.7 s |
+| tool steps per document | – | – | 3.0 |
+| estimated cost, 80 documents | $0.31 | $0.27 | $0.17 |
+
+What I take from it:
+
+- **Focused context cut input by 40% and cost by about 11%.** That's less than I expected. With a reasoning model, output tokens are 86–95% of the bill, most of them reasoning, and the model thinks about as long over 305 characters as over 1,347. Trimming context is worth doing, but on these document sizes it isn't where the money is.
+- **The agent turned out cheapest, which I didn't expect.** It resends its history every turn, so it reads 3.6× the prompt tokens. But the history is a repeated prefix and 88% of it is billed at the cache rate, so all that input costs about $0.04. The real difference is reasoning: each step asks a small, specific question ("which line has 判决如下?"), and the model spends 27,027 reasoning tokens on the whole run against 119,813 for one-shot (−77%). Total about $0.17 against $0.31, and the tightest latency of the three: p95 21.7 s against 39.1 s. Its strategy also stops at the clerk's line, so the appendix never has to be read. On a real case file that doesn't fit in one prompt, this is the shape that scales, and here it's also the cheapest.
+- **This dataset is now saturated for this model.** Once the prompt is right, every approach scores 100% and the paired test can't tell them apart. That's a useful result in itself: from here, the eval needs harder material (real judgments, multi-document case files) before it can say which approach is *better*, not only which is cheaper.
+
+### Run notes
+
+An earlier version of the client had a fixed 60-second timeout and ignored `LLM_TIMEOUT`, so on the first runs a few documents that needed more than a minute of thinking were scored as empty. That made p95 latency look capped at about 61 s. It's fixed: the timeout is configurable (default 240 s), and timed-out or dropped requests are retried (`LLM_RETRIES`, default 2). All numbers above come from runs after the fix.
+
 ## Running a model
 
 Any OpenAI-compatible endpoint works. Configuration is through environment variables, and there are no dependencies beyond the standard library:
@@ -124,7 +170,7 @@ Add `--verify` to any `python -m evals.run` command to put the verifier behind t
 
 For models that reason before answering, `LLM_REASONING_EFFORT` (low / high / max) and, on DeepSeek, `LLM_THINKING` (enabled / disabled) are passed through. Both are part of the cache key, so "same model, more thinking" is its own run and can be compared like any other. In tool-calling runs the model's `reasoning_content` is kept in the history, which DeepSeek requires.
 
-### Three ways of giving the model the document
+### The three extraction modes
 
 **Full context.** The whole judgment in one prompt. Simple, and the distractors are all in there.
 
@@ -174,7 +220,7 @@ tests/fakes.py                 scripted model for offline agent tests
 
 ## Next
 
-- a slice of real, public judgments from 中国裁判文书网 with hand-checked labels, to see how far the synthetic numbers transfer
+- harder material, since the strongest model now saturates this set: real, public judgments from 中国裁判文书网 with hand-checked labels, to see how far the synthetic numbers transfer
 - multi-document matters for the agent: find the operative judgment among filings, evidence and earlier rulings
 - per-field confidence, so a review UI can sort by "most likely wrong"
 
